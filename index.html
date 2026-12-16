@@ -249,16 +249,6 @@
       // วาดกรอบ PNG ทับด้านบนสุด หรือวาดข้อความกรณีกรอบสีพื้น
       if (f.type === "image" && loadedFrameImage) {
         ctx.drawImage(loadedFrameImage, 0, 0, canvas.width, canvas.height);
-      } else if (f.type === "color") {
-        const today = new Date().toLocaleDateString("th-TH", { year: "numeric", month: "short", day: "numeric" });
-        ctx.fillStyle = f.textColor;
-        ctx.font = "bold 28px -apple-system, sans-serif";
-        ctx.textAlign = "center";
-        ctx.fillText("PHOTOBOOTH", canvas.width / 2, canvas.height - 195);
-        ctx.font = "20px -apple-system, sans-serif";
-        ctx.fillText(today, canvas.width / 2, canvas.height - 155);
-      }
-
       previewImg.src = canvas.toDataURL("image/png");
     }
 
