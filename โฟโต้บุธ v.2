@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>iPad Photobooth</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: #121214; color: #ffffff;
+      display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+    }
+    h1 { font-size: 22px; margin: 0 0 16px 0; }
+    .main-container {
+      display: flex; flex-wrap: wrap; gap: 24px;
+      justify-content: center; align-items: flex-start;
+      width: 100%; max-width: 980px;
+    }
+    .camera-section { width: 100%; max-width: 480px; }
+    .camera-box {
+      position: relative; width: 100%; aspect-ratio: 4 / 3;
+      background: #000; border-radius: 16px; overflow: hidden;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+    }
+    video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+    .countdown-overlay {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 96px; font-weight: 800; color: #ffffff;
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.8); pointer-events: none;
+    }
+    .flash-overlay {
+      position: absolute; inset: 0; background: #ffffff; opacity: 0;
+      pointer-events: none; transition: opacity 0.25s ease-out;
+    }
+    .controls { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+    button, select {
+      padding: 12px 16px; font-size: 15px; font-weight: 600;
+      border-radius: 12px; border: none; cursor: pointer;
+    }
+    select { background: #27272a; color: #fff; }
+    #startBtn { background: #22c55e; color: #09090b; }
+    #startBtn:disabled { background: #52525b; color: #a1a1aa; }
+    #switchCamBtn { background: #3f3f46; color: #fff; }
+    #shareBtn { background: #007aff; color: #fff; display: none; }
+
+    /* แถบเลือกลายกรอบพร้อมรูปตัวอย่าง */
+    .frame-picker-title { font-size: 14px; color: #a1a1aa; margin: 18px 0 8px 0; text-align: left; }
+    .frame-picker {
+      display: flex; gap: 10px; overflow-x: auto; padding-bottom: 8px;
+    }
+    .frame-card {
+      flex: 0 0 auto; width: 84px; background: #1c1c1f;
+      border: 2px solid transparent; border-radius: 12px; padding: 6px;
+      text-align: center; cursor: pointer; transition: 0.2s;
+    }
+    .frame-card.active { border-color: #22c55e; background: #27272a; }
+    .frame-thumb {
+      width: 100%; height: 110px; border-radius: 6px;
+      object-fit: contain; background: #2e2e32; display: block; margin-bottom: 6px;
+    }
+    .frame-card span { font-size: 12px; color: #e4e4e7; display: block; }
+
+    .result-box {
+      display: flex; flex-direction: column; align-items: center;
+      background: #1c1c1f; padding: 16px; border-radius: 16px;
+    }
+    canvas { display: none; }
+    #previewImg {
+      width: 240px; height: auto; border-radius: 6px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6); background: #fff;
+    }
+    .hint { font-size: 13px; color: #a1a1aa; margin-top: 10px; text-align: center; max-width: 240px; }
+  </style>
+</head>
+<body>
+
+  <h1>iPad Photobooth</h1>
+
+  <div class="main-container">
+    <div class="camera-section">
+      <div class="camera-box">
+        <video id="video" autoplay playsinline muted></video>
+        <div id="countdown" class="countdown-overlay"></div>
+        <div id="flash" class="flash-overlay"></div>
+      </div>
+
+      <div class="controls">
+        <select id="filterSelect">
+          <option value="none">สีปกติ</option>
+          <option value="grayscale(100%) contrast(115%)">ขาวดำ (B&W)</option>
+          <option value="sepia(35%) contrast(105%) brightness(105%)">โทนอุ่น (Vintage)</option>
+          <option value="contrast(115%) saturate(125%)">สีสดใส (Vivid)</option>
+        </select>
+        <button id="switchCamBtn" type="button">สลับกล้อง</button>
+        <button id="startBtn" type="button">ถ่าย 3 รูปต่อเนื่อง</button>
+      </div>
+
+      <div class="frame-picker-title">เลือกลายกรอบรูป:</div>
+      <div id="framePicker" class="frame-picker"></div>
+    </div>
+
+    <div class="result-box">
+      <img id="previewImg" alt="แถบรูปถ่ายโฟโต้บูธ" />
+      <canvas id="stripCanvas" width="600" height="1560"></canvas>
+      <div class="controls">
+        <button id="shareBtn" type="button">แชร์ / บันทึกลงแอป Photos</button>
+      </div>
+      <p class="hint" id="hintText">เลือกลายกรอบด้านซ้าย แล้วกด "ถ่าย 3 รูปต่อเนื่อง"</p>
+    </div>
+  </div>
+
+  <script>
+    const video = document.getElementById("video");
+    const countdownEl = document.getElementById("countdown");
+    const flashEl = document.getElementById("flash");
+    const startBtn = document.getElementById("startBtn");
+    const switchCamBtn = document.getElementById("switchCamBtn");
+    const shareBtn = document.getElementById("shareBtn");
+    const filterSelect = document.getElementById("filterSelect");
+    const framePickerEl = document.getElementById("framePicker");
+    const canvas = document.getElementById("stripCanvas");
+    const ctx = canvas.getContext("2d");
+    const previewImg = document.getElementById("previewImg");
+    const hintText = document.getElementById("hintText");
+
+    // 1. ตั้งค่ารายการกรอบรูปที่นี่ (เพิ่มหรือแก้ได้ไม่จำกัด)
+    const FRAMES = [
+      {
+        id: "white-classic",
+        name: "ขาวคลาสสิก",
+        type: "color",
+        bgColor: "#ffffff",
+        textColor: "#18181b",
+        width: 600,
+        height: 1560,
+        slots: [
+          { x: 40, y: 40, w: 520, h: 390 },
+          { x: 40, y: 460, w: 520, h: 390 },
+          { x: 40, y: 880, w: 520, h: 390 }
+        ]
+      },
+      {
+        id: "black-classic",
+        name: "ดำคลาสสิก",
+        type: "color",
+        bgColor: "#18181b",
+        textColor: "#ffffff",
+        width: 600,
+        height: 1560,
+        slots: [
+          { x: 40, y: 40, w: 520, h: 390 },
+          { x: 40, y: 460, w: 520, h: 390 },
+          { x: 40, y: 880, w: 520, h: 390 }
+        ]
+      },
+      {
+        id: "custom-1",
+        name: "ลายการ์ตูน 1",
+        type: "image",
+        src: "./frame1.png", // ชื่อไฟล์ PNG ที่อัปโหลดขึ้น GitHub
+        width: 600,
+        height: 1560,
+        slots: [
+          { x: 40, y: 40, w: 520, h: 390 },
+          { x: 40, y: 460, w: 520, h: 390 },
+          { x: 40, y: 880, w: 520, h: 390 }
+        ]
+      }
+    ];
+
+    let selectedFrame = FRAMES[0];
+    let loadedFrameImage = null;
+    let capturedPhotos = []; // เก็บภาพที่ถ่ายไว้ เผื่อเปลี่ยนกรอบทีหลังแล้วภาพยังอยู่!
+    let currentFacingMode = "user";
+    let currentStream = null;
+
+    // สร้างปุ่มเลือกลายกรอบพร้อมรูปตัวอย่าง
+    function renderFramePicker() {
+      framePickerEl.innerHTML = "";
+      FRAMES.forEach((frame) => {
+        const card = document.createElement("div");
+        card.className = `frame-card ${frame.id === selectedFrame.id ? "active" : ""}`;
+
+        if (frame.type === "image") {
+          const img = document.createElement("img");
+          img.className = "frame-thumb";
+          img.src = frame.src;
+          img.alt = frame.name;
+          card.appendChild(img);
+        } else {
+          const box = document.createElement("div");
+          box.className = "frame-thumb";
+          box.style.background = frame.bgColor;
+          box.style.border = "1px solid #52525b";
+          card.appendChild(box);
+        }
+
+        const label = document.createElement("span");
+        label.textContent = frame.name;
+        card.appendChild(label);
+
+        card.addEventListener("click", () => selectFrame(frame));
+        framePickerEl.appendChild(card);
+      });
+    }
+
+    function selectFrame(frame) {
+      selectedFrame = frame;
+      canvas.width = frame.width;
+      canvas.height = frame.height;
+      renderFramePicker();
+
+      if (frame.type === "image") {
+        const img = new Image();
+        img.src = frame.src;
+        img.onload = () => {
+          loadedFrameImage = img;
+          redrawStrip();
+        };
+      } else {
+        loadedFrameImage = null;
+        redrawStrip();
+      }
+    }
+
+    // วาดแถบรูปทั้งหมดใหม่ (รองรับการสลับกรอบหลังถ่ายเสร็จได้ทันที)
+    function redrawStrip() {
+      const f = selectedFrame;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (f.type === "color") {
+        ctx.fillStyle = f.bgColor;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+      }
+
+      // วาดช่องว่างหรือรูปถ่ายที่เก็บไว้ในแต่ละช่อง
+      f.slots.forEach((slot, idx) => {
+        if (capturedPhotos[idx]) {
+          ctx.drawImage(capturedPhotos[idx], slot.x, slot.y, slot.w, slot.h);
+        } else {
+          ctx.fillStyle = "#27272a";
+          ctx.fillRect(slot.x, slot.y, slot.w, slot.h);
+        }
+      });
+
+      // วาดกรอบ PNG ทับด้านบนสุด หรือวาดข้อความกรณีกรอบสีพื้น
+      if (f.type === "image" && loadedFrameImage) {
+        ctx.drawImage(loadedFrameImage, 0, 0, canvas.width, canvas.height);
+      } else if (f.type === "color") {
+        const today = new Date().toLocaleDateString("th-TH", { year: "numeric", month: "short", day: "numeric" });
+        ctx.fillStyle = f.textColor;
+        ctx.font = "bold 28px -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("PHOTOBOOTH", canvas.width / 2, canvas.height - 195);
+        ctx.font = "20px -apple-system, sans-serif";
+        ctx.fillText(today, canvas.width / 2, canvas.height - 155);
+      }
+
+      previewImg.src = canvas.toDataURL("image/png");
+    }
+
+    async function initCamera(facingMode) {
+      if (currentStream) currentStream.getTracks().forEach(t => t.stop());
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
+          audio: false
+        });
+        video.srcObject = currentStream;
+        video.style.transform = facingMode === "user" ? "scaleX(-1)" : "scaleX(1)";
+      } catch (err) {
+        hintText.textContent = "ไม่สามารถเปิดกล้องได้ กรุณาตรวจสอบสิทธิ์กล้อง";
+      }
+    }
+
+    function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+    function capturePhotoToBuffer(slot) {
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = slot.w;
+      tempCanvas.height = slot.h;
+      const tCtx = tempCanvas.getContext("2d");
+
+      const vW = video.videoWidth, vH = video.videoHeight;
+      const targetRatio = slot.w / slot.h;
+      const videoRatio = vW / vH;
+      let sx = 0, sy = 0, sWidth = vW, sHeight = vH;
+
+      if (videoRatio > targetRatio) {
+        sWidth = vH * targetRatio;
+        sx = (vW - sWidth) / 2;
+      } else {
+        sHeight = vW / targetRatio;
+        sy = (vH - sHeight) / 2;
+      }
+
+      tCtx.filter = filterSelect.value;
+      if (currentFacingMode === "user") {
+        tCtx.translate(slot.w, 0);
+        tCtx.scale(-1, 1);
+      }
+      tCtx.drawImage(video, sx, sy, sWidth, sHeight, 0, 0, slot.w, slot.h);
+      return tempCanvas;
+    }
+
+    startBtn.addEventListener("click", async () => {
+      startBtn.disabled = true;
+      switchCamBtn.disabled = true;
+      shareBtn.style.display = "none";
+      capturedPhotos = [];
+      redrawStrip();
+
+      for (let i = 0; i < selectedFrame.slots.length; i++) {
+        hintText.textContent = `กำลังเตรียมถ่ายรูปที่ ${i + 1} จาก ${selectedFrame.slots.length}...`;
+        for (let sec = 3; sec > 0; sec--) {
+          countdownEl.textContent = sec;
+          await wait(1000);
+        }
+        countdownEl.textContent = "";
+        flashEl.style.opacity = "0.95";
+        setTimeout(() => { flashEl.style.opacity = "0"; }, 150);
+
+        capturedPhotos[i] = capturePhotoToBuffer(selectedFrame.slots[i]);
+        redrawStrip();
+        await wait(600);
+      }
+
+      hintText.textContent = "ถ่ายเสร็จแล้ว! ลองจิ้มเปลี่ยนลายกรอบด้านซ้ายหรือกดบันทึกได้เลย";
+      shareBtn.style.display = "inline-block";
+      startBtn.disabled = false;
+      switchCamBtn.disabled = false;
+    });
+
+    shareBtn.addEventListener("click", () => {
+      canvas.toBlob(async (blob) => {
+        if (!blob) return;
+        const file = new File([blob], `photobooth-${Date.now()}.png`, { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          try { await navigator.share({ files: [file], title: "รูปถ่าย Photobooth" }); } catch (e) {}
+        } else {
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(blob);
+          link.download = file.name;
+          link.click();
+        }
+      }, "image/png");
+    });
+
+    filterSelect.addEventListener("change", () => { video.style.filter = filterSelect.value; });
+    switchCamBtn.addEventListener("click", () => {
+      currentFacingMode = currentFacingMode === "user" ? "environment" : "user";
+      initCamera(currentFacingMode);
+    });
+
+    initCamera(currentFacingMode);
+    selectFrame(FRAMES[0]);
+  </script>
+</body>
+</html>
